@@ -1,0 +1,15 @@
+
+package com.example.demo.enums;
+
+public enum LoanStatus {
+    PENDING_AGENT_VERIFICATION,
+    RETURNED_FOR_CORRECTION,
+    VERIFIED_BY_AGENT,
+    UNDER_ADMIN_REVIEW,
+    RETURNED_TO_AGENT,
+    APPROVED,
+    REJECTED,
+    DISBURSEMENT_PENDING,
+    DISBURSED,
+    CLOSED
+}
