@@ -1,3 +1,4 @@
+
 package com.example.demo.Service;
 
 import java.math.BigDecimal;
@@ -46,7 +47,8 @@ public class RepaymentScheduleService {
 
         if (repaymentRepository.existsByLoanApplication_Id(loanId)) {
             return repaymentRepository
-                    .findByLoanApplication_IdOrderByInstallmentNumberAsc(loanId);
+                    .findByLoanApplication_IdOrderByInstallmentNumberAsc(
+                            loanId);
         }
 
         var disbursement = disbursementRepository
@@ -55,9 +57,7 @@ public class RepaymentScheduleService {
                         new RuntimeException("Disbursement record not found"));
 
         BigDecimal principal = disbursement.getDisbursedAmount();
-
         Integer tenure = loan.getLoanTenure();
-
         BigDecimal annualRate = loan.getAnnualInterestRate();
 
         if (principal == null || principal.signum() <= 0
@@ -65,7 +65,8 @@ public class RepaymentScheduleService {
                 || annualRate == null || annualRate.signum() < 0
                 || firstDueDate == null) {
 
-            throw new RuntimeException("Invalid loan repayment details");
+            throw new RuntimeException(
+                    "Invalid loan repayment details");
         }
 
         BigDecimal monthlyRate = annualRate.divide(
@@ -74,7 +75,8 @@ public class RepaymentScheduleService {
                 RoundingMode.HALF_UP
         );
 
-        BigDecimal emi = calculateEmi(principal, monthlyRate, tenure);
+        BigDecimal emi = calculateEmi(
+                principal, monthlyRate, tenure);
 
         BigDecimal outstanding = principal;
 
@@ -89,7 +91,8 @@ public class RepaymentScheduleService {
             BigDecimal principalPart = emi.subtract(interest)
                     .setScale(2, RoundingMode.HALF_UP);
 
-            if (i == tenure || principalPart.compareTo(outstanding) > 0) {
+            if (i == tenure
+                    || principalPart.compareTo(outstanding) > 0) {
                 principalPart = outstanding;
             }
 
@@ -132,7 +135,6 @@ public class RepaymentScheduleService {
         }
 
         double rate = monthlyRate.doubleValue();
-
         double power = Math.pow(1 + rate, months);
 
         BigDecimal numerator = principal.multiply(monthlyRate)
@@ -151,11 +153,38 @@ public class RepaymentScheduleService {
     public List<RepaymentScheduleResponse> getSchedule(Long loanId) {
 
         List<RepaymentSchedule> schedules = repaymentRepository
-                .findByLoanApplication_IdOrderByInstallmentNumberAsc(loanId);
+                .findByLoanApplication_IdOrderByInstallmentNumberAsc(
+                        loanId);
 
         return schedules.stream()
                 .map(this::convertToResponse)
                 .toList();
+    }
+
+    // NEW: Get schedules for all assigned loans
+    @Transactional(readOnly = true)
+    public List<RepaymentScheduleResponse> getSchedulesForLoans(
+            List<LoanApplication> loans) {
+
+        if (loans == null || loans.isEmpty()) {
+            return List.of();
+        }
+
+        List<RepaymentScheduleResponse> result = new ArrayList<>();
+
+        for (LoanApplication loan : loans) {
+
+            List<RepaymentSchedule> schedules =
+                    repaymentRepository
+                            .findByLoanApplication_IdOrderByInstallmentNumberAsc(
+                                    loan.getId());
+
+            for (RepaymentSchedule schedule : schedules) {
+                result.add(convertToResponse(schedule));
+            }
+        }
+
+        return result;
     }
 
     private RepaymentScheduleResponse convertToResponse(

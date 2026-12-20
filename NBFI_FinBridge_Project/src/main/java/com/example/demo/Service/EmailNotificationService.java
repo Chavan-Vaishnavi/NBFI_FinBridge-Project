@@ -153,4 +153,34 @@ public class EmailNotificationService {
 
         sendEmail(customerEmail, subject, message);
     }
+
+    // NEW: Upcoming EMI reminder email
+    public void sendEmiReminderEmail(
+            String customerEmail,
+            Long loanId,
+            Integer installmentNumber,
+            String outstandingAmount,
+            String dueDate,
+            String payNowUrl) {
+
+        String subject =
+                "FinBridge - Upcoming EMI Payment Reminder";
+
+        String message =
+                "Dear Customer,\n\n"
+                + "This is a reminder that your EMI payment "
+                + "is approaching.\n\n"
+                + "Loan Application ID: " + loanId + "\n"
+                + "Installment Number: " + installmentNumber + "\n"
+                + "Outstanding Amount: ₹" + outstandingAmount + "\n"
+                + "EMI Due Date: " + dueDate + "\n\n"
+                + "Please make your EMI payment before the due date.\n\n"
+                + "PAY NOW:\n"
+                + payNowUrl + "\n\n"
+                + "Please log in to your FinBridge account "
+                + "to complete your payment securely.\n\n"
+                + "Regards,\nFinBridge Team";
+
+        sendEmail(customerEmail, subject, message);
+    }
 }

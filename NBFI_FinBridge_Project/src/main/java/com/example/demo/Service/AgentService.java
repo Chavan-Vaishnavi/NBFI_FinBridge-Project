@@ -51,10 +51,7 @@ public class AgentService {
         return agentRepository.findAll();
     }
 
-    // ==========================================
     // ADMIN: ASSIGN AGENT TO LOAN
-    // ==========================================
-
     public LoanApplication assignAgent(Long loanId, Long agentId) {
 
         LoanApplication loan = loanRepository.findById(loanId)
@@ -68,9 +65,7 @@ public class AgentService {
 
         LoanApplication savedLoan = loanRepository.save(loan);
 
-        // Notify assigned agent
         if (agent.getUser() != null) {
-
             notificationService.sendNotification(
                     agent.getUser(),
                     "A new loan application (ID: "
@@ -82,16 +77,13 @@ public class AgentService {
         return savedLoan;
     }
 
-    // ==========================================
     // AGENT: VERIFY AND FORWARD LOAN TO ADMIN
-    // ==========================================
-
     public LoanApplication verifyLoan(Long loanId, Long agentId) {
 
         LoanApplication loan = loanRepository.findById(loanId)
                 .orElseThrow(() -> new RuntimeException("Loan not found"));
 
-        // Verify loan belongs to logged-in agent
+        // Check assignment
         if (loan.getAgent() == null ||
                 !loan.getAgent().getId().equals(agentId)) {
 
@@ -100,15 +92,16 @@ public class AgentService {
             );
         }
 
-        // Verify loan status
-        if (loan.getStatus() != LoanStatus.PENDING_AGENT_VERIFICATION) {
+        // Allow both new and returned applications
+        if (loan.getStatus() != LoanStatus.PENDING_AGENT_VERIFICATION &&
+                loan.getStatus() != LoanStatus.RETURNED_TO_AGENT) {
 
             throw new RuntimeException(
-                    "Loan is not pending verification"
+                    "Loan is not pending agent verification"
             );
         }
 
-        // Verify all five required document types
+        // Check all five required documents
         boolean allDocumentsVerified =
                 documentService.areAllRequiredDocumentsVerified(
                         loanId,

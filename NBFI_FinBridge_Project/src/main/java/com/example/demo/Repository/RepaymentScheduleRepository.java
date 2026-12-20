@@ -1,5 +1,7 @@
+
 package com.example.demo.Repository;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
@@ -13,8 +15,8 @@ import com.example.demo.enums.RepaymentStatus;
 public interface RepaymentScheduleRepository
         extends JpaRepository<RepaymentSchedule, Long> {
 
-    List<RepaymentSchedule> findByLoanApplication_IdOrderByInstallmentNumberAsc(
-            Long loanId);
+    List<RepaymentSchedule>
+    findByLoanApplication_IdOrderByInstallmentNumberAsc(Long loanId);
 
     Optional<RepaymentSchedule> findByIdAndLoanApplication_Id(
             Long id, Long loanId);
@@ -24,4 +26,11 @@ public interface RepaymentScheduleRepository
     List<RepaymentSchedule> findByStatus(RepaymentStatus status);
 
     boolean existsByRazorpayPaymentId(String razorpayPaymentId);
+
+    // New: Find installments due within a date range
+    List<RepaymentSchedule> findByDueDateBetweenAndStatusIn(
+            LocalDate startDate,
+            LocalDate endDate,
+            List<RepaymentStatus> statuses
+    );
 }

@@ -57,23 +57,22 @@ public class RepaymentScheduleController {
 
         User user = getLoggedInUser(authentication);
 
-        Customer customer = customerRepository.findByUserId(user.getId());
+        Customer customer =
+                customerRepository.findByUserId(user.getId());
 
         if (customer == null) {
             throw new ResponseStatusException(
-                    HttpStatus.NOT_FOUND, "Customer profile not found");
+                    HttpStatus.NOT_FOUND,
+                    "Customer profile not found");
         }
 
         List<LoanApplication> loans =
                 loanRepository.findByCustomerId(customer.getId());
 
-        return loans.stream()
-                .flatMap(loan ->
-                        scheduleService.getSchedule(loan.getId()).stream())
-                .toList();
+        return scheduleService.getSchedulesForLoans(loans);
     }
 
-    // AGENT: View EMI schedules for assigned customers
+    // AGENT: View EMI schedules for all assigned customers
     @GetMapping("/assigned-schedules")
     @PreAuthorize("hasRole('AGENT')")
     public List<RepaymentScheduleResponse> getAssignedSchedules(
@@ -81,20 +80,19 @@ public class RepaymentScheduleController {
 
         User user = getLoggedInUser(authentication);
 
-        Agent agent = agentRepository.findByUserId(user.getId());
+        Agent agent =
+                agentRepository.findByUserId(user.getId());
 
         if (agent == null) {
             throw new ResponseStatusException(
-                    HttpStatus.NOT_FOUND, "Agent profile not found");
+                    HttpStatus.NOT_FOUND,
+                    "Agent profile not found");
         }
 
         List<LoanApplication> loans =
                 loanRepository.findByAgentId(agent.getId());
 
-        return loans.stream()
-                .flatMap(loan ->
-                        scheduleService.getSchedule(loan.getId()).stream())
-                .toList();
+        return scheduleService.getSchedulesForLoans(loans);
     }
 
     // ADMIN: View EMI schedules for all loans
@@ -104,10 +102,7 @@ public class RepaymentScheduleController {
 
         List<LoanApplication> loans = loanRepository.findAll();
 
-        return loans.stream()
-                .flatMap(loan ->
-                        scheduleService.getSchedule(loan.getId()).stream())
-                .toList();
+        return scheduleService.getSchedulesForLoans(loans);
     }
 
     // CUSTOMER / ASSIGNED AGENT / ADMIN:
@@ -121,8 +116,10 @@ public class RepaymentScheduleController {
         User user = getLoggedInUser(authentication);
 
         LoanApplication loan = loanRepository.findById(loanId)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Loan not found"));
+                .orElseThrow(() ->
+                        new ResponseStatusException(
+                                HttpStatus.NOT_FOUND,
+                                "Loan not found"));
 
         boolean allowed = false;
 
@@ -136,7 +133,8 @@ public class RepaymentScheduleController {
                     customerRepository.findByUserId(user.getId());
 
             allowed = customer != null
-                    && loan.getCustomer().getId().equals(customer.getId());
+                    && loan.getCustomer().getId()
+                            .equals(customer.getId());
         }
 
         if (hasRole(authentication, "AGENT")) {
@@ -146,7 +144,8 @@ public class RepaymentScheduleController {
 
             allowed = agent != null
                     && loan.getAgent() != null
-                    && loan.getAgent().getId().equals(agent.getId());
+                    && loan.getAgent().getId()
+                            .equals(agent.getId());
         }
 
         if (!allowed) {
@@ -158,14 +157,24 @@ public class RepaymentScheduleController {
         return scheduleService.getSchedule(loanId);
     }
 
-    private User getLoggedInUser(Authentication authentication) {
+    private User getLoggedInUser(
+            Authentication authentication) {
+
+        if (authentication == null
+                || !authentication.isAuthenticated()) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED,
+                    "Authentication required");
+        }
 
         User user = userRepository.findByEmail(
                 authentication.getName());
 
         if (user == null) {
             throw new ResponseStatusException(
-                    HttpStatus.NOT_FOUND, "Logged-in user not found");
+                    HttpStatus.NOT_FOUND,
+                    "Logged-in user not found");
         }
 
         return user;
@@ -177,6 +186,7 @@ public class RepaymentScheduleController {
 
         return authentication.getAuthorities().stream()
                 .anyMatch(authority ->
-                        authority.getAuthority().equals("ROLE_" + role));
+                        authority.getAuthority()
+                                .equals("ROLE_" + role));
     }
 }

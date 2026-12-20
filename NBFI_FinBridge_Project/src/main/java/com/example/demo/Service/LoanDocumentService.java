@@ -19,6 +19,7 @@ import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -26,6 +27,7 @@ import com.example.demo.Entity.Customer;
 import com.example.demo.Entity.LoanApplication;
 import com.example.demo.Entity.LoanDocument;
 import com.example.demo.Repository.LoanDocumentRepository;
+import com.example.demo.enums.LoanStatus;
 
 @Service
 public class LoanDocumentService {
@@ -45,13 +47,19 @@ public class LoanDocumentService {
     private static final long MAX_FILE_SIZE = 5 * 1024 * 1024;
 
     private static final Set<String> ALLOWED_TYPES = Set.of(
-            "AADHAAR", "PAN", "INCOME_PROOF",
-            "ADDRESS_PROOF", "BANK_STATEMENT"
+            "AADHAAR",
+            "PAN",
+            "INCOME_PROOF",
+            "ADDRESS_PROOF",
+            "BANK_STATEMENT"
     );
 
     private static final Set<String> REQUIRED_DOCUMENT_TYPES = Set.of(
-            "AADHAAR", "PAN", "INCOME_PROOF",
-            "ADDRESS_PROOF", "BANK_STATEMENT"
+            "AADHAAR",
+            "PAN",
+            "INCOME_PROOF",
+            "ADDRESS_PROOF",
+            "BANK_STATEMENT"
     );
 
     public LoanDocumentService(
@@ -70,6 +78,7 @@ public class LoanDocumentService {
 
     // CUSTOMER: UPLOAD SINGLE DOCUMENT
 
+    @Transactional
     public LoanDocument uploadDocument(
             Long loanId,
             String documentType,
@@ -78,12 +87,7 @@ public class LoanDocumentService {
         Customer customer = currentUserService.getCurrentCustomer();
         LoanApplication loan = loanService.getLoanById(loanId);
 
-        if (!loan.getCustomer().getId().equals(customer.getId())) {
-            throw new ResponseStatusException(
-                    HttpStatus.FORBIDDEN,
-                    "You cannot upload documents for this loan."
-            );
-        }
+        checkCustomerOwnership(loan, customer);
 
         String type = documentType == null
                 ? "" : documentType.trim().toUpperCase();
@@ -95,19 +99,7 @@ public class LoanDocumentService {
             );
         }
 
-        if (file == null || file.isEmpty()) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Please select a document."
-            );
-        }
-
-        if (file.getSize() > MAX_FILE_SIZE) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "File size must not exceed 5 MB."
-            );
-        }
+        validateUploadedFile(file);
 
         Path destination = null;
 
@@ -115,8 +107,7 @@ public class LoanDocumentService {
             byte[] fileBytes = file.getBytes();
             String extension = getValidExtension(fileBytes);
 
-            String storedFileName =
-                    UUID.randomUUID() + extension;
+            String storedFileName = UUID.randomUUID() + extension;
 
             Path directory = Paths.get(uploadDirectory)
                     .toAbsolutePath().normalize();
@@ -135,6 +126,7 @@ public class LoanDocumentService {
             Files.write(destination, fileBytes);
 
             LoanDocument document = new LoanDocument();
+
             document.setLoanApplication(loan);
             document.setDocumentName(type + extension.toUpperCase());
             document.setDocumentType(type);
@@ -149,6 +141,7 @@ public class LoanDocumentService {
             return documentRepository.saveAndFlush(document);
 
         } catch (IOException ex) {
+
             deleteFileIfExists(destination);
 
             throw new ResponseStatusException(
@@ -157,6 +150,7 @@ public class LoanDocumentService {
             );
 
         } catch (RuntimeException ex) {
+
             deleteFileIfExists(destination);
             throw ex;
         }
@@ -164,6 +158,7 @@ public class LoanDocumentService {
 
     // CUSTOMER: REPLACE FLAGGED DOCUMENT
 
+    @Transactional
     public LoanDocument replaceFlaggedDocument(
             Long documentId,
             MultipartFile file) {
@@ -178,14 +173,7 @@ public class LoanDocumentService {
 
         LoanApplication loan = document.getLoanApplication();
 
-        if (loan == null || loan.getCustomer() == null ||
-                !loan.getCustomer().getId().equals(customer.getId())) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.FORBIDDEN,
-                    "You cannot replace this document."
-            );
-        }
+        checkCustomerOwnership(loan, customer);
 
         if (!"FLAGGED".equals(document.getVerificationStatus())) {
             throw new ResponseStatusException(
@@ -194,19 +182,7 @@ public class LoanDocumentService {
             );
         }
 
-        if (file == null || file.isEmpty()) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Please select a corrected document."
-            );
-        }
-
-        if (file.getSize() > MAX_FILE_SIZE) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "File size must not exceed 5 MB."
-            );
-        }
+        validateUploadedFile(file);
 
         Path newDestination = null;
 
@@ -217,8 +193,7 @@ public class LoanDocumentService {
             byte[] fileBytes = file.getBytes();
             String extension = getValidExtension(fileBytes);
 
-            String storedFileName =
-                    UUID.randomUUID() + extension;
+            String storedFileName = UUID.randomUUID() + extension;
 
             Path directory = Paths.get(uploadDirectory)
                     .toAbsolutePath().normalize();
@@ -236,14 +211,12 @@ public class LoanDocumentService {
 
             Files.write(newDestination, fileBytes);
 
-            // Update only the selected document record.
             document.setDocumentName(
                     document.getDocumentType() + extension.toUpperCase()
             );
 
             document.setFilePath(newDestination.toString());
 
-            // Same pending status used by the existing document workflow.
             document.setVerificationStatus("PENDING");
 
             document.setVerificationMessage(
@@ -257,22 +230,23 @@ public class LoanDocumentService {
             LoanDocument savedDocument =
                     documentRepository.saveAndFlush(document);
 
-            // Delete old file only after successful database save.
+            // Delete the old file only after the new file is saved.
             if (oldDestination != null) {
                 deleteFileIfExists(oldDestination);
             }
 
             logger.info(
                     "Document {} replaced successfully for loan {}",
-                    documentId, loan.getId()
+                    documentId,
+                    loan.getId()
             );
 
-            // Notify the customer.
             notifyDocumentReplacement(loan, savedDocument);
 
             return savedDocument;
 
         } catch (IOException ex) {
+
             deleteFileIfExists(newDestination);
 
             throw new ResponseStatusException(
@@ -281,8 +255,48 @@ public class LoanDocumentService {
             );
 
         } catch (RuntimeException ex) {
+
             deleteFileIfExists(newDestination);
             throw ex;
+        }
+    }
+
+    // COMMON: VALIDATE CUSTOMER OWNERSHIP
+
+    private void checkCustomerOwnership(
+            LoanApplication loan,
+            Customer customer) {
+
+        if (loan == null ||
+                customer == null ||
+                loan.getCustomer() == null ||
+                loan.getCustomer().getId() == null ||
+                customer.getId() == null ||
+                !loan.getCustomer().getId().equals(customer.getId())) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "You are not authorized to access this loan."
+            );
+        }
+    }
+
+    // COMMON: VALIDATE UPLOADED FILE
+
+    private void validateUploadedFile(MultipartFile file) {
+
+        if (file == null || file.isEmpty()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Please select a document."
+            );
+        }
+
+        if (file.getSize() > MAX_FILE_SIZE) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "File size must not exceed 5 MB."
+            );
         }
     }
 
@@ -298,7 +312,8 @@ public class LoanDocumentService {
             return;
         }
 
-        String message = "Your corrected " +
+        String message =
+                "Your corrected " +
                 document.getDocumentType() +
                 " document for loan application ID " +
                 loan.getId() +
@@ -306,10 +321,15 @@ public class LoanDocumentService {
 
         try {
             notificationService.sendNotification(
-                    customer.getUser(), message
+                    customer.getUser(),
+                    message
             );
+
         } catch (Exception e) {
-            logger.error("Failed to send replacement in-app notification.", e);
+            logger.error(
+                    "Failed to send replacement in-app notification.",
+                    e
+            );
         }
 
         try {
@@ -324,13 +344,18 @@ public class LoanDocumentService {
                         "\n\nRegards,\nFinBridge Team"
                 );
             }
+
         } catch (Exception e) {
-            logger.error("Failed to send replacement email.", e);
+            logger.error(
+                    "Failed to send replacement email.",
+                    e
+            );
         }
     }
 
     // CUSTOMER: UPLOAD ALL FIVE DOCUMENTS
 
+    @Transactional
     public List<LoanDocument> uploadRequiredDocuments(
             Long loanId,
             MultipartFile aadhaar,
@@ -342,12 +367,7 @@ public class LoanDocumentService {
         Customer customer = currentUserService.getCurrentCustomer();
         LoanApplication loan = loanService.getLoanById(loanId);
 
-        if (!loan.getCustomer().getId().equals(customer.getId())) {
-            throw new ResponseStatusException(
-                    HttpStatus.FORBIDDEN,
-                    "You cannot upload documents for this loan."
-            );
-        }
+        checkCustomerOwnership(loan, customer);
 
         Map<String, MultipartFile> files = new LinkedHashMap<>();
 
@@ -366,19 +386,7 @@ public class LoanDocumentService {
                 String type = entry.getKey();
                 MultipartFile file = entry.getValue();
 
-                if (file == null || file.isEmpty()) {
-                    throw new ResponseStatusException(
-                            HttpStatus.BAD_REQUEST,
-                            "Please upload " + type + "."
-                    );
-                }
-
-                if (file.getSize() > MAX_FILE_SIZE) {
-                    throw new ResponseStatusException(
-                            HttpStatus.BAD_REQUEST,
-                            type + " must not exceed 5 MB."
-                    );
-                }
+                validateUploadedFile(file);
 
                 byte[] bytes = file.getBytes();
 
@@ -387,6 +395,7 @@ public class LoanDocumentService {
             }
 
         } catch (IOException ex) {
+
             throw new ResponseStatusException(
                     HttpStatus.INTERNAL_SERVER_ERROR,
                     "Unable to read uploaded documents."
@@ -421,6 +430,7 @@ public class LoanDocumentService {
                 savedPaths.add(destination);
 
                 LoanDocument document = new LoanDocument();
+
                 document.setLoanApplication(loan);
                 document.setDocumentName(type + extension.toUpperCase());
                 document.setDocumentType(type);
@@ -458,15 +468,25 @@ public class LoanDocumentService {
 
     private String getValidExtension(byte[] data) {
 
+        if (data == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Invalid document."
+            );
+        }
+
+        // PDF
         if (data.length >= 5 &&
                 data[0] == 0x25 &&
                 data[1] == 0x50 &&
                 data[2] == 0x44 &&
                 data[3] == 0x46 &&
                 data[4] == 0x2D) {
+
             return ".pdf";
         }
 
+        // PNG
         if (data.length >= 8 &&
                 (data[0] & 0xFF) == 0x89 &&
                 data[1] == 0x50 &&
@@ -476,13 +496,16 @@ public class LoanDocumentService {
                 data[5] == 0x0A &&
                 data[6] == 0x1A &&
                 data[7] == 0x0A) {
+
             return ".png";
         }
 
+        // JPG
         if (data.length >= 3 &&
                 (data[0] & 0xFF) == 0xFF &&
                 (data[1] & 0xFF) == 0xD8 &&
                 (data[2] & 0xFF) == 0xFF) {
+
             return ".jpg";
         }
 
@@ -499,18 +522,14 @@ public class LoanDocumentService {
         Customer customer = currentUserService.getCurrentCustomer();
         LoanApplication loan = loanService.getLoanById(loanId);
 
-        if (!loan.getCustomer().getId().equals(customer.getId())) {
-            throw new ResponseStatusException(
-                    HttpStatus.FORBIDDEN,
-                    "You cannot view documents for this loan."
-            );
-        }
+        checkCustomerOwnership(loan, customer);
 
         return documentRepository.findByLoanApplication_Id(loanId);
     }
 
     // CUSTOMER: DELETE OWN DOCUMENT
 
+    @Transactional
     public void deleteDocument(Long id) {
 
         Customer customer = currentUserService.getCurrentCustomer();
@@ -523,14 +542,7 @@ public class LoanDocumentService {
 
         LoanApplication loan = document.getLoanApplication();
 
-        if (loan == null || loan.getCustomer() == null ||
-                !loan.getCustomer().getId().equals(customer.getId())) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.FORBIDDEN,
-                    "You cannot delete this document."
-            );
-        }
+        checkCustomerOwnership(loan, customer);
 
         if ("VERIFIED_BY_AGENT".equals(
                 document.getVerificationStatus())) {
@@ -541,22 +553,25 @@ public class LoanDocumentService {
             );
         }
 
-        deleteFileIfExists(
-                document.getFilePath() == null
-                        ? null : Paths.get(document.getFilePath())
-        );
+        Path filePath = document.getFilePath() == null
+                ? null : Paths.get(document.getFilePath());
 
         documentRepository.delete(document);
+
+        deleteFileIfExists(filePath);
     }
 
     // AGENT: CHECK LOAN ASSIGNMENT
 
     private LoanApplication checkAgentAssignment(
-            Long loanId, Long agentId) {
+            Long loanId,
+            Long agentId) {
 
         LoanApplication loan = loanService.getLoanById(loanId);
 
         if (loan.getAgent() == null ||
+                loan.getAgent().getId() == null ||
+                agentId == null ||
                 !loan.getAgent().getId().equals(agentId)) {
 
             throw new ResponseStatusException(
@@ -571,7 +586,8 @@ public class LoanDocumentService {
     // AGENT: VIEW DOCUMENTS
 
     public List<LoanDocument> getAgentDocumentsByLoanId(
-            Long loanId, Long agentId) {
+            Long loanId,
+            Long agentId) {
 
         checkAgentAssignment(loanId, agentId);
 
@@ -581,7 +597,9 @@ public class LoanDocumentService {
     // AGENT: GET ONE DOCUMENT
 
     public LoanDocument getAgentDocument(
-            Long loanId, Long documentId, Long agentId) {
+            Long loanId,
+            Long documentId,
+            Long agentId) {
 
         checkAgentAssignment(loanId, agentId);
 
@@ -592,6 +610,7 @@ public class LoanDocumentService {
                 ));
 
         if (document.getLoanApplication() == null ||
+                document.getLoanApplication().getId() == null ||
                 !document.getLoanApplication().getId().equals(loanId)) {
 
             throw new ResponseStatusException(
@@ -606,10 +625,21 @@ public class LoanDocumentService {
     // AGENT: SECURE DOCUMENT FILE ACCESS
 
     public Resource getAgentDocumentFile(
-            Long loanId, Long documentId, Long agentId) {
+            Long loanId,
+            Long documentId,
+            Long agentId) {
 
         LoanDocument document =
                 getAgentDocument(loanId, documentId, agentId);
+
+        if (document.getFilePath() == null ||
+                document.getFilePath().isBlank()) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "Document file path is not available."
+            );
+        }
 
         try {
             Path directory = Paths.get(uploadDirectory)
@@ -637,6 +667,7 @@ public class LoanDocumentService {
             return resource;
 
         } catch (IOException ex) {
+
             throw new ResponseStatusException(
                     HttpStatus.INTERNAL_SERVER_ERROR,
                     "Unable to open document."
@@ -646,6 +677,7 @@ public class LoanDocumentService {
 
     // AGENT: VERIFY OR FLAG DOCUMENT
 
+    @Transactional
     public LoanDocument updateAgentDocumentReview(
             Long documentId,
             Long agentId,
@@ -658,7 +690,9 @@ public class LoanDocumentService {
                         "Document not found."
                 ));
 
-        if (document.getLoanApplication() == null) {
+        if (document.getLoanApplication() == null ||
+                document.getLoanApplication().getId() == null) {
+
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Document is not associated with a loan."
@@ -667,16 +701,15 @@ public class LoanDocumentService {
 
         Long loanId = document.getLoanApplication().getId();
 
-        checkAgentAssignment(loanId, agentId);
+        LoanApplication loan = checkAgentAssignment(loanId, agentId);
 
-        LoanApplication loan = document.getLoanApplication();
-
-        if (loan.getStatus() !=
-                com.example.demo.enums.LoanStatus.PENDING_AGENT_VERIFICATION) {
+        // Normal verification and Admin-returned re-verification.
+        if (loan.getStatus() != LoanStatus.PENDING_AGENT_VERIFICATION &&
+                loan.getStatus() != LoanStatus.RETURNED_TO_AGENT) {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "This loan is not pending agent verification."
+                    "This loan is not available for agent document verification."
             );
         }
 
@@ -702,14 +735,25 @@ public class LoanDocumentService {
         }
 
         document.setVerificationStatus(reviewStatus);
+
         document.setAgentRemarks(
                 remarks == null ? "" : remarks.trim()
         );
 
-        LoanDocument savedDocument = documentRepository.save(document);
+        document.setVerificationMessage(
+                reviewStatus.equals("VERIFIED_BY_AGENT")
+                        ? "Document verified by agent."
+                        : "Document flagged by agent. Correction required."
+        );
+
+        LoanDocument savedDocument =
+                documentRepository.save(document);
 
         notifyCustomerAboutDocumentReview(
-                loan, savedDocument, reviewStatus, remarks
+                loan,
+                savedDocument,
+                reviewStatus,
+                remarks
         );
 
         return savedDocument;
@@ -726,10 +770,12 @@ public class LoanDocumentService {
         Customer customer = loan.getCustomer();
 
         if (customer == null || customer.getUser() == null) {
+
             logger.warn(
                     "Customer unavailable for document notification. Loan ID: {}",
                     loan.getId()
             );
+
             return;
         }
 
@@ -751,8 +797,9 @@ public class LoanDocumentService {
                     + " document for loan application ID "
                     + loan.getId()
                     + " requires correction. Agent remarks: "
-                    + (remarks == null
-                            ? "No remarks provided." : remarks.trim())
+                    + (remarks == null || remarks.isBlank()
+                            ? "No remarks provided."
+                            : remarks.trim())
                     + ". Please upload a corrected document.";
 
             subject = "FinBridge - Document Correction Required";
@@ -763,36 +810,41 @@ public class LoanDocumentService {
 
         try {
             notificationService.sendNotification(
-                    customer.getUser(), message
+                    customer.getUser(),
+                    message
             );
+
         } catch (Exception e) {
+
             logger.error(
                     "Failed to create document notification for loan ID {}",
-                    loan.getId(), e
+                    loan.getId(),
+                    e
             );
         }
 
         try {
             String customerEmail = customer.getUser().getEmail();
 
-            if (customerEmail == null || customerEmail.isBlank()) {
-                return;
+            if (customerEmail != null && !customerEmail.isBlank()) {
+
+                emailNotificationService.sendEmail(
+                        customerEmail,
+                        subject,
+                        "Dear " + customer.getUser().getName() + ",\n\n"
+                        + message
+                        + "\n\nPlease log in to your FinBridge account "
+                        + "for further details.\n\n"
+                        + "Regards,\nFinBridge Team"
+                );
             }
 
-            emailNotificationService.sendEmail(
-                    customerEmail,
-                    subject,
-                    "Dear " + customer.getUser().getName() + ",\n\n"
-                    + message
-                    + "\n\nPlease log in to your FinBridge account "
-                    + "for further details.\n\n"
-                    + "Regards,\nFinBridge Team"
-            );
-
         } catch (Exception e) {
+
             logger.error(
                     "Failed to send document review email for loan ID {}",
-                    loan.getId(), e
+                    loan.getId(),
+                    e
             );
         }
     }
@@ -800,17 +852,30 @@ public class LoanDocumentService {
     // AGENT: CHECK ALL REQUIRED DOCUMENTS
 
     public boolean areAllRequiredDocumentsVerified(
-            Long loanId, Long agentId) {
+            Long loanId,
+            Long agentId) {
 
-        checkAgentAssignment(loanId, agentId);
+        LoanApplication loan = checkAgentAssignment(loanId, agentId);
+
+        if (loan.getStatus() != LoanStatus.PENDING_AGENT_VERIFICATION &&
+                loan.getStatus() != LoanStatus.RETURNED_TO_AGENT) {
+
+            return false;
+        }
 
         List<LoanDocument> documents =
                 documentRepository.findByLoanApplication_Id(loanId);
 
+        if (documents == null || documents.isEmpty()) {
+            return false;
+        }
+
         for (String requiredType : REQUIRED_DOCUMENT_TYPES) {
 
             boolean verified = documents.stream().anyMatch(document ->
+
                     requiredType.equals(document.getDocumentType()) &&
+
                     "VERIFIED_BY_AGENT".equals(
                             document.getVerificationStatus()
                     )
@@ -844,7 +909,11 @@ public class LoanDocumentService {
             }
 
         } catch (IOException ex) {
-            logger.warn("Unable to delete an old document file.", ex);
+
+            logger.warn(
+                    "Unable to delete an old document file.",
+                    ex
+            );
         }
     }
 }

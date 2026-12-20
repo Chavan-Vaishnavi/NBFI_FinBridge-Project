@@ -1,4 +1,3 @@
-
 package com.example.demo.Service;
 
 import java.time.LocalDateTime;
@@ -15,9 +14,11 @@ import com.example.demo.DTO.GuarantorDetailsRequest;
 import com.example.demo.Entity.Agent;
 import com.example.demo.Entity.LoanApplication;
 import com.example.demo.Entity.LoanDisbursement;
+import com.example.demo.Entity.LoanDocument;
 import com.example.demo.Repository.AgentRepository;
 import com.example.demo.Repository.LoanApplicationRepository;
 import com.example.demo.Repository.LoanDisbursementRepository;
+import com.example.demo.Repository.LoanDocumentRepository;
 import com.example.demo.enums.LoanStatus;
 
 @Service
@@ -33,6 +34,9 @@ public class LoanService {
     private LoanDisbursementRepository disbursementRepository;
 
     @Autowired
+    private LoanDocumentRepository documentRepository;
+
+    @Autowired
     private AgentRepository agentRepository;
 
     @Autowired
@@ -43,7 +47,6 @@ public class LoanService {
 
     @Autowired
     private NotificationService notificationService;
-
 
     // CUSTOMER: APPLY FOR A NEW LOAN
 
@@ -67,7 +70,6 @@ public class LoanService {
         return savedLoan;
     }
 
-
     // CUSTOMER: UPDATE ONLY GUARANTOR DETAILS
 
     @Transactional
@@ -78,7 +80,6 @@ public class LoanService {
 
         LoanApplication loan = getLoanById(loanId);
 
-        // Verify loan ownership.
         if (loan.getCustomer() == null ||
                 !loan.getCustomer().getId().equals(customerId)) {
 
@@ -87,7 +88,6 @@ public class LoanService {
             );
         }
 
-        // Allow updates only before verification or when returned for correction.
         LoanStatus status = loan.getStatus();
 
         if (status != LoanStatus.PENDING_AGENT_VERIFICATION &&
@@ -105,33 +105,48 @@ public class LoanService {
             );
         }
 
-        // Update Guarantor 1 only.
+        // UPDATE GUARANTOR 1
+
         loan.setGuarantor1Name(request.getGuarantor1Name().trim());
+
         loan.setGuarantor1Relationship(
                 request.getGuarantor1Relationship().trim());
+
         loan.setGuarantor1Phone(request.getGuarantor1Phone().trim());
-        loan.setGuarantor1Email(normalizeEmail(
-                request.getGuarantor1Email()));
-        loan.setGuarantor1Address(request.getGuarantor1Address().trim());
+
+        loan.setGuarantor1Email(
+                normalizeEmail(request.getGuarantor1Email()));
+
+        loan.setGuarantor1Address(
+                request.getGuarantor1Address().trim());
+
         loan.setGuarantor1Occupation(
                 request.getGuarantor1Occupation().trim());
+
         loan.setGuarantor1MonthlyIncome(
                 request.getGuarantor1MonthlyIncome());
 
-        // Update Guarantor 2 only.
+        // UPDATE GUARANTOR 2
+
         loan.setGuarantor2Name(request.getGuarantor2Name().trim());
+
         loan.setGuarantor2Relationship(
                 request.getGuarantor2Relationship().trim());
+
         loan.setGuarantor2Phone(request.getGuarantor2Phone().trim());
-        loan.setGuarantor2Email(normalizeEmail(
-                request.getGuarantor2Email()));
-        loan.setGuarantor2Address(request.getGuarantor2Address().trim());
+
+        loan.setGuarantor2Email(
+                normalizeEmail(request.getGuarantor2Email()));
+
+        loan.setGuarantor2Address(
+                request.getGuarantor2Address().trim());
+
         loan.setGuarantor2Occupation(
                 request.getGuarantor2Occupation().trim());
+
         loan.setGuarantor2MonthlyIncome(
                 request.getGuarantor2MonthlyIncome());
 
-        // Save without changing loan status or other loan information.
         LoanApplication savedLoan = loanRepository.save(loan);
 
         logger.info(
@@ -145,6 +160,7 @@ public class LoanService {
                 + " have been updated successfully.";
 
         sendInAppNotification(savedLoan, message);
+
         sendStatusEmail(
                 savedLoan,
                 "GUARANTOR DETAILS UPDATED",
@@ -155,12 +171,13 @@ public class LoanService {
     }
 
     private String normalizeEmail(String email) {
+
         if (email == null || email.isBlank()) {
             return null;
         }
+
         return email.trim();
     }
-
 
     // GET ALL LOANS
 
@@ -168,15 +185,14 @@ public class LoanService {
         return loanRepository.findAll();
     }
 
-
     // GET LOAN BY ID
 
     public LoanApplication getLoanById(Long id) {
+
         return loanRepository.findById(id)
                 .orElseThrow(() ->
                         new RuntimeException("Loan not found"));
     }
-
 
     // GET CUSTOMER LOANS
 
@@ -184,13 +200,11 @@ public class LoanService {
         return loanRepository.findByCustomerId(customerId);
     }
 
-
     // GET AGENT LOANS
 
     public List<LoanApplication> getAgentLoans(Long agentId) {
         return loanRepository.findByAgentId(agentId);
     }
-
 
     // ADMIN: ASSIGN AGENT
 
@@ -217,6 +231,7 @@ public class LoanService {
         }
 
         loan.setAgent(agent);
+
         LoanApplication savedLoan = loanRepository.save(loan);
 
         logger.info(
@@ -235,16 +250,15 @@ public class LoanService {
         return savedLoan;
     }
 
-
     // GET LOANS BY STATUS
 
     public List<LoanApplication> getLoansByStatus(LoanStatus status) {
         return loanRepository.findByStatus(status);
     }
 
-
     // ADMIN: APPROVE LOAN
 
+    @Transactional
     public LoanApplication approveLoan(Long loanId) {
 
         LoanApplication loan = getLoanById(loanId);
@@ -254,6 +268,7 @@ public class LoanService {
         }
 
         loan.setStatus(LoanStatus.APPROVED);
+
         LoanApplication savedLoan = loanRepository.save(loan);
 
         String message =
@@ -272,9 +287,9 @@ public class LoanService {
         return savedLoan;
     }
 
-
     // ADMIN: REJECT LOAN
 
+    @Transactional
     public LoanApplication rejectLoan(Long loanId) {
 
         LoanApplication loan = getLoanById(loanId);
@@ -284,6 +299,7 @@ public class LoanService {
         }
 
         loan.setStatus(LoanStatus.REJECTED);
+
         LoanApplication savedLoan = loanRepository.save(loan);
 
         String message =
@@ -296,34 +312,75 @@ public class LoanService {
         return savedLoan;
     }
 
+    // ADMIN: RETURN LOAN TO AGENT FOR RE-VERIFICATION
 
-    // ADMIN: RETURN LOAN FOR CORRECTION
-
+    @Transactional
     public LoanApplication returnLoanForCorrection(Long loanId) {
 
         LoanApplication loan = getLoanById(loanId);
 
         if (loan.getStatus() != LoanStatus.VERIFIED_BY_AGENT) {
-            throw new RuntimeException("Loan is not verified by agent");
+            throw new RuntimeException(
+                    "Only applications verified by an agent can be returned."
+            );
         }
 
+        /*
+         * IMPORTANT:
+         * Reset all existing document reviews.
+         *
+         * This makes the assigned agent review every document again.
+         * The uploaded files are not deleted or changed.
+         */
+
+        List<LoanDocument> loanDocuments =
+                documentRepository.findByLoanApplication_Id(loanId);
+
+        for (LoanDocument document : loanDocuments) {
+
+            document.setVerificationStatus("PENDING");
+
+            document.setAgentRemarks(null);
+
+            document.setVerificationMessage(
+                    "Admin returned this application. "
+                    + "Agent re-verification is required."
+            );
+        }
+
+        documentRepository.saveAll(loanDocuments);
+
+        // Keep the existing assigned agent.
         loan.setStatus(LoanStatus.RETURNED_TO_AGENT);
+
         LoanApplication savedLoan = loanRepository.save(loan);
+
+        logger.info(
+                "Loan ID {} returned to assigned agent. "
+                + "{} documents reset for re-verification.",
+                loanId,
+                loanDocuments.size()
+        );
 
         String message =
                 "Your loan application #" + savedLoan.getId()
-                + " requires corrections. "
-                + "Please contact your assigned agent for details.";
+                + " has been returned by Admin to the assigned agent "
+                + "for document re-verification.";
 
-        sendStatusEmail(savedLoan, "RETURNED TO AGENT", message);
+        sendStatusEmail(
+                savedLoan,
+                "RETURNED TO AGENT",
+                message
+        );
+
         sendInAppNotification(savedLoan, message);
 
         return savedLoan;
     }
 
-
     // ADMIN: MARK DISBURSEMENT PENDING
 
+    @Transactional
     public LoanApplication markDisbursementPending(Long loanId) {
 
         LoanApplication loan = getLoanById(loanId);
@@ -333,6 +390,7 @@ public class LoanService {
         }
 
         loan.setStatus(LoanStatus.DISBURSEMENT_PENDING);
+
         LoanApplication savedLoan = loanRepository.save(loan);
 
         String message =
@@ -350,7 +408,6 @@ public class LoanService {
         return savedLoan;
     }
 
-
     // LEGACY MANUAL LOAN DISBURSEMENT
     // Do not use this method to complete RazorpayX payouts.
 
@@ -362,7 +419,8 @@ public class LoanService {
         LoanApplication loan = getLoanById(loanId);
 
         if (loan.getStatus() != LoanStatus.DISBURSEMENT_PENDING) {
-            throw new RuntimeException("Loan is not pending disbursement");
+            throw new RuntimeException(
+                    "Loan is not pending disbursement");
         }
 
         if (disbursementRepository.existsByLoanApplication_Id(loanId)) {
@@ -429,6 +487,7 @@ public class LoanService {
         disbursementRepository.save(disbursement);
 
         loan.setStatus(LoanStatus.DISBURSED);
+
         LoanApplication savedLoan = loanRepository.save(loan);
 
         String message =
@@ -439,7 +498,9 @@ public class LoanService {
         sendInAppNotification(savedLoan, message);
 
         // Dedicated disbursement email.
+
         try {
+
             if (savedLoan.getCustomer() != null
                     && savedLoan.getCustomer().getUser() != null
                     && savedLoan.getCustomer().getUser().getEmail() != null) {
@@ -451,7 +512,9 @@ public class LoanService {
                         reference
                 );
             }
+
         } catch (Exception e) {
+
             logger.error(
                     "Unable to send disbursement email for loan ID: {}",
                     savedLoan.getId(), e);
@@ -460,7 +523,6 @@ public class LoanService {
         return savedLoan;
     }
 
-
     // REUSABLE IN-APP NOTIFICATION
 
     private void sendInAppNotification(
@@ -468,6 +530,7 @@ public class LoanService {
             String message) {
 
         try {
+
             if (loan.getCustomer() == null
                     || loan.getCustomer().getUser() == null) {
 
@@ -484,12 +547,12 @@ public class LoanService {
             );
 
         } catch (Exception e) {
+
             logger.error(
                     "Unable to create in-app notification for loan ID: {}",
                     loan.getId(), e);
         }
     }
-
 
     // REUSABLE CUSTOMER EMAIL NOTIFICATION
 
@@ -499,6 +562,7 @@ public class LoanService {
             String remarks) {
 
         try {
+
             if (loan.getCustomer() == null
                     || loan.getCustomer().getUser() == null
                     || loan.getCustomer().getUser().getEmail() == null) {
@@ -521,6 +585,7 @@ public class LoanService {
             );
 
         } catch (Exception e) {
+
             logger.error(
                     "Unable to send loan status email for loan ID: {}",
                     loan.getId(), e);

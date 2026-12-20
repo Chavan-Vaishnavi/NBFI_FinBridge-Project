@@ -186,10 +186,14 @@ public class LoanApplicationRequest {
     public void setAccountNumber(String value) { this.accountNumber = value; }
 
     public String getIfscCode() { return ifscCode; }
-    public void setIfscCode(String value) { this.ifscCode = value.toUpperCase(); }
+    public void setIfscCode(String value) {
+        this.ifscCode = value == null ? null : value.trim().toUpperCase();
+    }
 
     public String getAccountType() { return accountType; }
-    public void setAccountType(String value) { this.accountType = value.toUpperCase(); }
+    public void setAccountType(String value) {
+        this.accountType = value == null ? null : value.trim().toUpperCase();
+    }
 
     public String getGuarantor1Name() { return guarantor1Name; }
     public void setGuarantor1Name(String value) { this.guarantor1Name = value; }

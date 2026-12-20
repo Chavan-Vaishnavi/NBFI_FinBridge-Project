@@ -45,13 +45,11 @@ public class SecurityConfig {
         this.userDetailsService = userDetailsService;
     }
 
-    // Password Encoder
     @Bean
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
     }
 
-    // Authentication Provider
     @Bean
     public DaoAuthenticationProvider authenticationProvider() {
 
@@ -63,7 +61,6 @@ public class SecurityConfig {
         return provider;
     }
 
-    // Authentication Manager
     @Bean
     public AuthenticationManager authenticationManager(
             AuthenticationConfiguration configuration)
@@ -72,43 +69,33 @@ public class SecurityConfig {
         return configuration.getAuthenticationManager();
     }
 
-    // Security Filter Chain
     @Bean
     public SecurityFilterChain securityFilterChain(
             org.springframework.security.config.annotation.web.builders.HttpSecurity http)
             throws Exception {
 
         http
-
-            // Disable CSRF for REST APIs
             .csrf(csrf -> csrf.disable())
 
-            // CORS Configuration
             .cors(cors ->
                 cors.configurationSource(corsConfigurationSource())
             )
 
-            // Stateless Session
             .sessionManagement(session ->
                 session.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
             )
 
-            // Exception Handling
             .exceptionHandling(exception -> exception
                 .authenticationEntryPoint(authenticationEntryPoint())
                 .accessDeniedHandler(accessDeniedHandler())
             )
 
-            // Authentication Provider
             .authenticationProvider(authenticationProvider())
 
-            // Authorization Rules
             .authorizeHttpRequests(auth -> auth
 
-                // Allow Spring Boot error dispatches
                 .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
 
-                // Allow preflight requests
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
 
                 // Public Authentication Endpoints
@@ -118,7 +105,9 @@ public class SecurityConfig {
                     "/api/auth/login"
                 ).permitAll()
 
-                // Spring Boot Error Endpoint
+                // LOCAL EMAIL TEST ENDPOINT
+                .requestMatchers("/api/email-test").permitAll()
+
                 .requestMatchers("/error").permitAll()
 
                 // Razorpay Webhook
@@ -146,14 +135,11 @@ public class SecurityConfig {
                 .requestMatchers("/api/notifications/**")
                     .authenticated()
 
-                // Home Endpoint
                 .requestMatchers("/").permitAll()
 
-                // All Other Requests Require Authentication
                 .anyRequest().authenticated()
             )
 
-            // JWT Filter
             .addFilterBefore(
                 jwtAuthenticationFilter,
                 UsernamePasswordAuthenticationFilter.class
@@ -162,14 +148,12 @@ public class SecurityConfig {
         return http.build();
     }
 
-    // Authentication Entry Point
     @Bean
     public AuthenticationEntryPoint authenticationEntryPoint() {
 
         return (request, response, exception) -> {
 
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
 
             response.getWriter().write(
@@ -178,14 +162,12 @@ public class SecurityConfig {
         };
     }
 
-    // Access Denied Handler
     @Bean
     public AccessDeniedHandler accessDeniedHandler() {
 
         return (request, response, exception) -> {
 
             response.setStatus(HttpServletResponse.SC_FORBIDDEN);
-
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
 
             response.getWriter().write(
@@ -194,7 +176,6 @@ public class SecurityConfig {
         };
     }
 
-    // CORS Configuration
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
 
