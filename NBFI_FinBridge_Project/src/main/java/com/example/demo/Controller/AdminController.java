@@ -11,7 +11,9 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import com.example.demo.DTO.InitiatePayoutRequest;
+import com.example.demo.Entity.AgentInvitation;
 import com.example.demo.Entity.CustomerBankAccount;
+import com.example.demo.Service.AgentInvitationService;
 import com.example.demo.Service.CustomerBankAccountService;
 import com.example.demo.Service.LoanService;
 import com.example.demo.Service.RazorpayPayoutService;
@@ -31,15 +33,32 @@ public class AdminController {
     private final LoanService loanService;
     private final RazorpayPayoutService razorpayPayoutService;
     private final CustomerBankAccountService customerBankAccountService;
+    private final AgentInvitationService agentInvitationService;
 
     public AdminController(
             LoanService loanService,
             RazorpayPayoutService razorpayPayoutService,
-            CustomerBankAccountService customerBankAccountService) {
+            CustomerBankAccountService customerBankAccountService,
+            AgentInvitationService agentInvitationService) {
 
         this.loanService = loanService;
         this.razorpayPayoutService = razorpayPayoutService;
         this.customerBankAccountService = customerBankAccountService;
+        this.agentInvitationService = agentInvitationService;
+    }
+
+    // Generate agent invitation code
+    @PostMapping("/agent-invitations")
+    public ResponseEntity<?> generateAgentInvitation() {
+
+        logger.info("Admin requested a new agent invitation code.");
+
+        AgentInvitation invitation =
+                agentInvitationService.generateInvitation();
+
+        logger.info("Agent invitation code generated successfully.");
+
+        return ResponseEntity.ok(invitation);
     }
 
     // Get all loans
@@ -165,7 +184,6 @@ public class AdminController {
                         customerId
                 );
 
-        // Do not expose the customer's complete bank account number.
         return ResponseEntity.ok(
                 Map.of(
                         "message", "Bank account test verification successful.",
